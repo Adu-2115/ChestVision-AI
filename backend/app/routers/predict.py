@@ -3,6 +3,7 @@ import uuid
 import base64
 import logging
 import asyncio
+import functools
 import numpy as np
 from PIL import Image
 from io import BytesIO
@@ -10,8 +11,14 @@ from fastapi import APIRouter, UploadFile, File, Form, HTTPException, Request
 from fastapi.responses import JSONResponse
 
 from app.config import UPLOAD_DIR, MODEL_VERSION
-from app.rate_limit import limiter, daily_counter
+from app.rate_limit import limiter, daily_counter, get_real_client_ip
 from app import db
+from app.concurrency import (
+    inference_gate,
+    inference_executor,
+    general_executor,
+    INFERENCE_RETRY_AFTER_SECONDS,
+)
 
 router = APIRouter()
 logger = logging.getLogger("chestvision.predict")
@@ -125,6 +132,56 @@ def numpy_to_base64(img_array: np.ndarray) -> str:
     return base64.b64encode(buffer.getvalue()).decode('utf-8')
 
 
+# ── Blocking-work helpers, each run via an executor from a thread pool ──
+# (never directly on the event loop). Kept as module-level functions
+# rather than nested closures so each is independently testable/debuggable
+# via thread names (see app/concurrency.py).
+
+def _write_upload(path: str, data: bytes) -> None:
+    with open(path, 'wb') as f:
+        f.write(data)
+
+
+def _decode_image(path: str):
+    img       = Image.open(path).convert('RGB')
+    img_array = np.array(img)
+    return img, img_array
+
+
+def _lookup_cache(img_array_for_hash, contents, age, sex, model_version):
+    if img_array_for_hash is not None:
+        image_hash = db.hash_pixels(img_array_for_hash)
+    else:
+        image_hash = db.hash_pixels(np.frombuffer(contents, dtype=np.uint8))
+
+    cache_hit = db.find_cached_scan(image_hash, age, sex, model_version)
+    return image_hash, cache_hit
+
+
+def _save_scan(image_hash, age, sex, model_version, predictions, report, requester_ip):
+    return db.save_scan(
+        image_hash=image_hash,
+        age=age, sex=sex,
+        model_version=model_version,
+        predictions=predictions,
+        report=report,
+        requester_ip=requester_ip,
+    )
+
+
+def _encode_response_images(results: dict) -> tuple:
+    heatmaps_b64 = {
+        disease: numpy_to_base64(data['overlay'])
+        for disease, data in results['heatmaps'].items()
+    }
+    original_b64 = numpy_to_base64(results['img_float'])
+    return heatmaps_b64, original_b64
+
+
+def _remove_file(path: str) -> None:
+    os.remove(path)
+
+
 @router.post('/predict')
 @limiter.limit("5/minute")
 async def predict_xray(
@@ -165,6 +222,8 @@ async def predict_xray(
 
     if sex not in ['Male', 'Female', 'Unknown']:
         sex = 'Unknown'
+
+    loop = asyncio.get_running_loop()
 
     # ── Read upload with an explicit size cap AND time limit ──
     # A deliberately slow upload (sending 1 byte every few seconds) would
@@ -209,16 +268,14 @@ async def predict_xray(
     file_id   = str(uuid.uuid4())
     save_path = os.path.join(UPLOAD_DIR, f"{file_id}{ext}")
 
-    with open(save_path, 'wb') as f:
-        f.write(contents)
+    await loop.run_in_executor(general_executor, _write_upload, save_path, contents)
 
     try:
         # ── Validate X-ray (skip for DICOM — already medical format) ──
         img_array_for_hash = None
         if ext != '.dcm':
             try:
-                img       = Image.open(save_path).convert('RGB')
-                img_array = np.array(img)
+                img, img_array = await loop.run_in_executor(general_executor, _decode_image, save_path)
                 is_valid, message = is_valid_xray(img_array)
 
                 if not is_valid:
@@ -237,7 +294,7 @@ async def predict_xray(
                 from app.main import ood_checker
                 if ood_checker is not None:
                     try:
-                        ood_result = ood_checker.predict(img)
+                        ood_result = await loop.run_in_executor(general_executor, ood_checker.predict, img)
                         if not ood_result['is_chest_xray']:
                             raise HTTPException(
                                 status_code=400,
@@ -273,13 +330,11 @@ async def predict_xray(
 
         # ── Dedup cache check ──────────────────────────────────
         cache_hit = None
+        image_hash = None
         try:
-            if img_array_for_hash is not None:
-                image_hash = db.hash_pixels(img_array_for_hash)
-            else:
-                image_hash = db.hash_pixels(np.frombuffer(contents, dtype=np.uint8))
-
-            cache_hit = db.find_cached_scan(image_hash, age, sex, MODEL_VERSION)
+            image_hash, cache_hit = await loop.run_in_executor(
+                general_executor, _lookup_cache, img_array_for_hash, contents, age, sex, MODEL_VERSION
+            )
         except Exception as e:
             logger.warning(f"Cache lookup failed (continuing without cache): {e}")
 
@@ -298,24 +353,40 @@ async def predict_xray(
                 'scan_db_id':  cache_hit['scan_id'],
             })
 
-        # ── Global daily cap (protects Groq API costs) ────────
-        if not daily_counter.increment_and_check():
-            raise HTTPException(
-                status_code=429,
-                detail=(
-                    f"Daily request limit reached ({daily_counter.daily_limit} requests). "
-                    f"This limit resets at midnight UTC. This protects the shared LLM API "
-                    f"budget for this research demo — thanks for your patience."
-                )
-            )
-
         # ── Run inference ─────────────────────────────────────
         from app.main import model_service
         if model_service is None:
             raise HTTPException(status_code=503, detail='Model not loaded yet. Please try again.')
 
+        acquired = await inference_gate.try_acquire()
+        if not acquired:
+            raise HTTPException(
+                status_code=429,
+                detail="Server is at capacity for analysis requests. Please retry shortly.",
+                headers={"Retry-After": str(INFERENCE_RETRY_AFTER_SECONDS)},
+            )
         try:
-            results = model_service.run_inference(save_path, age=age, sex=sex)
+            # ── Global daily cap (protects Groq API costs) ─────
+            # Checked only once a gate slot is actually held, so a
+            # capacity rejection above never spends part of the shared
+            # daily LLM budget on a request that was never going to run
+            # inference anyway.
+            if not daily_counter.increment_and_check():
+                raise HTTPException(
+                    status_code=429,
+                    detail=(
+                        f"Daily request limit reached ({daily_counter.daily_limit} requests). "
+                        f"This limit resets at midnight UTC. This protects the shared LLM API "
+                        f"budget for this research demo — thanks for your patience."
+                    )
+                )
+
+            results = await loop.run_in_executor(
+                inference_executor,
+                functools.partial(model_service.run_inference, save_path, age=age, sex=sex),
+            )
+        except HTTPException:
+            raise
         except Exception as e:
             # Full detail logged server-side only — the client never sees
             # internal paths, library tracebacks, or other implementation
@@ -326,27 +397,23 @@ async def predict_xray(
                 detail="Analysis failed due to an internal error. Please try again, "
                        "and contact support if this persists."
             )
+        finally:
+            await inference_gate.release()
 
         # ── Persist to DB (audit log + future cache hits) ─────
         scan_db_id = None
         try:
-            client_ip = request.client.host if request.client else None
-            scan_db_id = db.save_scan(
-                image_hash=image_hash,
-                age=age, sex=sex,
-                model_version=MODEL_VERSION,
-                predictions=results['predictions'],
-                report=results['report'],
-                requester_ip=client_ip,
+            client_ip = get_real_client_ip(request)
+            scan_db_id = await loop.run_in_executor(
+                general_executor,
+                _save_scan,
+                image_hash, age, sex, MODEL_VERSION, results['predictions'], results['report'], client_ip,
             )
         except Exception as e:
             logger.warning(f"Failed to save scan to DB: {e}")
 
-        # ── Convert heatmaps to base64 ─────────────────────────
-        heatmaps_b64 = {
-            disease: numpy_to_base64(data['overlay'])
-            for disease, data in results['heatmaps'].items()
-        }
+        # ── Convert heatmaps + original image to base64 ────────
+        heatmaps_b64, original_b64 = await loop.run_in_executor(general_executor, _encode_response_images, results)
 
         return JSONResponse({
             'scan_id':     file_id,
@@ -355,7 +422,7 @@ async def predict_xray(
             'sex':         sex,
             'predictions': results['predictions'],
             'heatmaps':    heatmaps_b64,
-            'original':    numpy_to_base64(results['img_float']),
+            'original':    original_b64,
             'report':      results['report'],
             'daily_requests_remaining': daily_counter.remaining(),
             'from_cache':  False,
@@ -370,6 +437,6 @@ async def predict_xray(
         # original image itself.
         if os.path.exists(save_path):
             try:
-                os.remove(save_path)
+                await loop.run_in_executor(general_executor, _remove_file, save_path)
             except OSError as e:
                 logger.warning(f"Failed to remove temp upload {save_path}: {e}")

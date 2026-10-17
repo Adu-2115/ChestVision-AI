@@ -9,9 +9,27 @@ import os
 import datetime
 from slowapi import Limiter
 from slowapi.util import get_remote_address
+from starlette.requests import Request
+
+
+def get_real_client_ip(request: Request) -> str:
+    """
+    Behind HF Spaces' reverse proxy, request.client.host is the proxy's
+    address, not the visitor's. Trust exactly the LAST hop in
+    X-Forwarded-For (what our one trusted proxy itself observed) — the
+    first entry is client-supplied and spoofable by anyone. Re-verify
+    this single-trusted-hop assumption against live traffic; if HF's
+    ingress is ever confirmed to be more than one hop, the trusted index
+    here needs to change accordingly.
+    """
+    xff = request.headers.get('x-forwarded-for')
+    if xff:
+        return xff.split(',')[-1].strip()
+    return get_remote_address(request)
+
 
 # ── Per-IP limiter ────────────────────────────────────────
-limiter = Limiter(key_func=get_remote_address)
+limiter = Limiter(key_func=get_real_client_ip)
 
 
 # ── Global daily cap ──────────────────────────────────────
