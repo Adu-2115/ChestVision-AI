@@ -13,6 +13,7 @@ from fastapi.responses import JSONResponse
 from app.config import UPLOAD_DIR, MODEL_VERSION
 from app.rate_limit import limiter, daily_counter, get_real_client_ip
 from app import db
+from app import report_token
 from app.concurrency import (
     inference_gate,
     inference_executor,
@@ -351,6 +352,10 @@ async def predict_xray(
                 'daily_requests_remaining': daily_counter.remaining(),
                 'from_cache':  True,
                 'scan_db_id':  cache_hit['scan_id'],
+                'report_token': (
+                    report_token.generate_token(cache_hit['scan_id'])
+                    if report_token.is_configured() else None
+                ),
             })
 
         # ── Run inference ─────────────────────────────────────
@@ -427,6 +432,10 @@ async def predict_xray(
             'daily_requests_remaining': daily_counter.remaining(),
             'from_cache':  False,
             'scan_db_id':  scan_db_id,
+            'report_token': (
+                report_token.generate_token(scan_db_id)
+                if scan_db_id is not None and report_token.is_configured() else None
+            ),
         })
 
     finally:

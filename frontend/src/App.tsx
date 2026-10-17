@@ -56,6 +56,7 @@ interface Result {
   original: string;
   report: Report;
   scan_db_id?: number | null;
+  report_token?: string | null;
   from_cache?: boolean;
 }
 
@@ -233,11 +234,14 @@ export default function App() {
 
   const handleDownloadReport = async () => {
     if (!result) return;
+    if (!result.scan_db_id || !result.report_token) {
+      alert('Report is not available for download yet. Please try again.');
+      return;
+    }
     try {
-      const res = await axios.post(
-        `${API_URL}/api/report/generate`,
-        result.report,
-        { responseType: 'blob' }
+      const res = await axios.get(
+        `${API_URL}/api/scans/${result.scan_db_id}/report.pdf`,
+        { params: { token: result.report_token }, responseType: 'blob' }
       );
       const url  = window.URL.createObjectURL(new Blob([res.data]));
       const link = document.createElement('a');

@@ -79,6 +79,30 @@ def find_cached_scan(image_hash: str, age: float, sex: str, model_version: str):
         get_pool().putconn(conn)
 
 
+def get_scan_by_id(scan_id: int):
+    """
+    Returns the stored (predictions, report) dict pair for a given scan
+    id, or None if no such scan exists. Used by the server-side PDF
+    report route — this is the ONLY place client-supplied report content
+    is prevented from reaching the PDF renderer: the PDF is always built
+    from this stored row, never from anything in the request.
+    """
+    conn = get_pool().getconn()
+    try:
+        with conn.cursor() as cur:
+            cur.execute(
+                "SELECT id, predictions, report FROM scans WHERE id = %s",
+                (scan_id,)
+            )
+            row = cur.fetchone()
+            if row is None:
+                return None
+            sid, predictions, report = row
+            return {'scan_id': sid, 'predictions': predictions, 'report': report}
+    finally:
+        get_pool().putconn(conn)
+
+
 def save_scan(image_hash: str, age: float, sex: str, model_version: str,
               predictions: list, report: dict, requester_ip: str = None) -> int:
     """Insert a new scan record. Returns the new row's id (used to link feedback)."""
