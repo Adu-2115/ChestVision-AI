@@ -1,6 +1,9 @@
-import os
+import io
+import asyncio
+import logging
+from xml.sax.saxutils import escape
 from fastapi import APIRouter, HTTPException
-from fastapi.responses import FileResponse
+from fastapi.responses import Response
 from reportlab.lib.pagesizes import A4
 from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
 from reportlab.lib.units import inch
@@ -9,16 +12,26 @@ from reportlab.platypus import (
     SimpleDocTemplate, Paragraph, Spacer, Table, TableStyle, HRFlowable
 )
 
-from app.config import REPORTS_DIR
+from app import db
+from app import report_token
+from app.concurrency import general_executor
 
 router = APIRouter()
+logger = logging.getLogger("chestvision.report")
 
-os.makedirs(REPORTS_DIR, exist_ok=True)
 
-
-def generate_pdf(report: dict, save_path: str):
-    """Generate a styled PDF report using ReportLab."""
-    doc  = SimpleDocTemplate(save_path, pagesize=A4,
+def generate_pdf(report: dict) -> bytes:
+    """
+    Builds a styled PDF report using ReportLab, entirely in memory — no
+    file is written to disk, so there's no shared path between requests
+    and nothing to clean up. Text fields are XML-escaped before being
+    passed to Paragraph(), since ReportLab parses a small amount of
+    markup (<b>, <i>, ...) out of Paragraph text: unescaped report
+    content containing '<', '&', or similar could otherwise break PDF
+    rendering or alter formatting unexpectedly.
+    """
+    buffer = io.BytesIO()
+    doc  = SimpleDocTemplate(buffer, pagesize=A4,
                               topMargin=0.75*inch, bottomMargin=0.75*inch)
     styles = getSampleStyleSheet()
 
@@ -90,58 +103,67 @@ def generate_pdf(report: dict, save_path: str):
     story.append(Spacer(1, 0.1*inch))
 
     story.append(Paragraph('Findings', heading_style))
-    story.append(Paragraph(report['findings'], body_style))
+    story.append(Paragraph(escape(report['findings']), body_style))
 
     story.append(Paragraph('Impression', heading_style))
-    story.append(Paragraph(report['impression'], body_style))
+    story.append(Paragraph(escape(report['impression']), body_style))
 
     story.append(Paragraph('Recommendations', heading_style))
     for rec in report['recommendations']:
-        story.append(Paragraph(f"• {rec}", body_style))
+        story.append(Paragraph(f"• {escape(rec)}", body_style))
 
     if report['disease_details']:
         story.append(Spacer(1, 0.1*inch))
         story.append(Paragraph('Disease Information', heading_style))
         for detail in report['disease_details']:
             story.append(Paragraph(
-                f"<b>{detail['disease']}</b> — {detail['description']}",
+                f"<b>{escape(detail['disease'])}</b> — {escape(detail['description'])}",
                 body_style
             ))
             story.append(Paragraph(
-                f"<b>Recommended Specialist:</b> {detail['specialist']}",
+                f"<b>Recommended Specialist:</b> {escape(detail['specialist'])}",
                 body_style
             ))
 
     story.append(Spacer(1, 0.2*inch))
     story.append(HRFlowable(width='100%', thickness=0.5, color=colors.red))
-    story.append(Paragraph(report['disclaimer'], disclaimer_style))
+    story.append(Paragraph(escape(report['disclaimer']), disclaimer_style))
 
     doc.build(story)
+    return buffer.getvalue()
 
 
-@router.get('/report/{scan_id}')
-async def download_report(scan_id: str):
-    """Generate and download PDF report for a given scan_id."""
-    raise HTTPException(
-        status_code=404,
-        detail='Report not found. Use /api/predict first to generate a report.'
-    )
+@router.get('/scans/{scan_id}/report.pdf')
+async def download_scan_report(scan_id: int, token: str = ''):
+    """
+    Server-side PDF generation from the stored scan — never from
+    client-supplied content. `token` must match the HMAC possession
+    token returned alongside `scan_db_id` by /api/predict. Unknown
+    scan_id and invalid/missing token both return an IDENTICAL 404
+    response — deliberately not distinguishing them, so an attacker
+    can't use the status code/message to enumerate which scan ids
+    exist (a different code per case would be an existence oracle).
+    """
+    loop = asyncio.get_running_loop()
 
+    if not report_token.verify_token(scan_id, token):
+        raise HTTPException(status_code=404, detail="Report not found.")
 
-@router.post('/report/generate')
-async def generate_report(report: dict):
-    """Generate PDF from report dict and return as download."""
-    scan_id   = report.get('report_id', 'unknown')
-    save_path = os.path.join(REPORTS_DIR, f"{scan_id}.pdf")
+    scan = await loop.run_in_executor(general_executor, db.get_scan_by_id, scan_id)
+    if scan is None:
+        raise HTTPException(status_code=404, detail="Report not found.")
 
     try:
-        generate_pdf(report, save_path)
+        pdf_bytes = await loop.run_in_executor(general_executor, generate_pdf, scan['report'])
     except Exception as e:
-        raise HTTPException(status_code=500,
-                            detail=f"PDF generation error: {str(e)}")
+        # Full detail logged server-side only — a PDF-rendering failure
+        # could otherwise leak internal data shapes or library internals
+        # to the client via the error message.
+        logger.error(f"PDF generation failed for scan {scan_id}: {e}", exc_info=True)
+        raise HTTPException(status_code=500, detail="Report generation failed. Please try again.")
 
-    return FileResponse(
-        path=save_path,
+    return Response(
+        content=pdf_bytes,
         media_type='application/pdf',
-        filename=f"ChestVision_Report_{scan_id}.pdf"
+        headers={'Content-Disposition': f'attachment; filename="ChestVision_Report_{scan_id}.pdf"'},
     )
