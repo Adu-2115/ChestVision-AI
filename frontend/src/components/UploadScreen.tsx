@@ -80,7 +80,7 @@ export default function UploadScreen(p: Props) {
     <div className="max-w-[640px] mx-auto">
       <h2 className="font-serif text-[28px] leading-tight font-semibold">Upload a chest X-ray</h2>
       <p className="mt-2 text-base text-ink-2">
-        Three models score the image for common chest findings and show where they looked.
+        Two models score the image for common chest findings and show where they looked. A third is shown for comparison.
       </p>
 
       <div className="card mt-6 p-4 md:p-6 space-y-5">
@@ -132,8 +132,8 @@ export default function UploadScreen(p: Props) {
           </summary>
           <div className="px-3.5 pb-4 space-y-4">
             <p className="text-[13px] text-ink-muted leading-relaxed">
-              Two of the three models use age and sex as extra context. If you leave these as they are, the tool
-              uses age 60 and sex unknown, and results may be less accurate.
+              Age and sex do not change the model scores. They are used only as context in the written
+              summary. If you leave these as they are, the summary assumes age 60 and sex unknown.
             </p>
             <div className="grid grid-cols-1 sm:grid-cols-[120px_1fr] gap-4">
               <div>

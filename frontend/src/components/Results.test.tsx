@@ -66,3 +66,29 @@ test('hides feedback when the backend did not store the scan', () => {
   render(<Results result={result} preview={null} onReset={() => {}} />);
   expect(screen.queryByText('Was this useful?')).not.toBeInTheDocument();
 });
+
+test('shows each condition\'s own review threshold and keeps the reference model out of the range', () => {
+  const perClass: Result = {
+    ...result,
+    predictions: [
+      { ...prediction('Consolidation', 0.12, [0.10, 0.14, 0.9]), positive: true, threshold: 0.06, scored_models: ['efficientnet_b0', 'mobilenet_v2'], disagreement: 0.04 },
+      { ...prediction('Edema', 0.2, [0.21, 0.19, 0.2]), positive: false, threshold: 0.33, scored_models: ['efficientnet_b0', 'mobilenet_v2'] },
+    ],
+    heatmaps: {},
+  };
+  render(<Results result={perClass} preview={null} onReset={() => {}} />);
+  expect(screen.getByText(/review threshold set per condition/)).toBeInTheDocument();
+  expect(screen.getByText('Review threshold 6.0%')).toBeInTheDocument();
+  expect(screen.getByText('Review threshold 33.0%')).toBeInTheDocument();
+
+  const row = rows()[0];
+  expect(within(row).getByText('Flagged for review')).toBeInTheDocument();   // 12% is above its 6% threshold
+  fireEvent.click(within(row).getAllByRole('button')[0]);
+  expect(within(row).getByText('Reference only, not in the score')).toBeInTheDocument();
+  expect(within(row).getByText(/Model range/).textContent).toMatch(/10\.0%\s*to\s*14\.0%/);
+});
+
+test('results without a threshold still show the single 50% threshold', () => {
+  render(<Results result={result} preview={null} onReset={() => {}} />);
+  expect(screen.getByText(/review threshold 50%/)).toBeInTheDocument();
+});

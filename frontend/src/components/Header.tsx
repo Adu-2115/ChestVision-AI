@@ -28,8 +28,8 @@ export function Footer() {
   return (
     <footer className="border-t border-line mt-8">
       <p className="max-w-[1280px] mx-auto px-4 md:px-6 py-6 text-[13px] text-ink-muted leading-relaxed">
-        Not a medical device. Scores come from three models (EfficientNet-B0, MobileNetV2, TorchXRayVision) reading
-        one image, and can be wrong. Review any result with a qualified clinician.
+        Not a medical device. Scores come from two models (EfficientNet-B0, MobileNetV2) reading one image, with a
+        third (TorchXRayVision) shown for comparison, and can be wrong. Review any result with a qualified clinician.
       </p>
     </footer>
   );

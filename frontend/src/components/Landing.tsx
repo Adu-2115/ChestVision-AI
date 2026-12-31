@@ -6,7 +6,7 @@ const CONDITIONS = ['Atelectasis', 'Cardiomegaly', 'Consolidation', 'Edema', 'Pl
 
 const STEPS = [
   { title: 'Upload', text: 'Choose a front-view chest X-ray as JPG, PNG or DICOM.' },
-  { title: 'Analyse', text: 'Three models score the image for five conditions.' },
+  { title: 'Analyse', text: 'Two models score the image for five conditions. A third is shown for comparison.' },
   { title: 'Review', text: 'See each score, where the models looked, and where they disagree.' },
 ];
 
@@ -53,7 +53,7 @@ export default function Landing() {
             A second look at a chest X-ray
           </h2>
           <p className="mt-4 text-base md:text-lg text-ink-2 leading-relaxed max-w-[52ch]">
-            Upload a chest X-ray and three models score it for five common findings. You see each score,
+            Upload a chest X-ray and two models score it for five common findings. You see each score,
             where the models looked, and where they disagree.
           </p>
           <AnalyzeLink className="mt-6" />

@@ -1,5 +1,5 @@
 import React, { useCallback, useMemo, useState } from 'react';
-import { Result, errorMessage, fetchReportPdf } from '../api';
+import { Result, errorMessage, fetchReportPdf, thresholdOf } from '../api';
 import ConditionDrawer from './ConditionDrawer';
 import Feedback from './Feedback';
 import FindingRow from './FindingRow';
@@ -40,6 +40,12 @@ export default function Results({ result, preview, onReset }: { result: Result; 
   const aboutDetail = details.find(d => d.disease === about);
   const heatmap = result.heatmaps[selected];
   const original = result.original ? png(result.original) : (preview || '');
+
+  // Older results use one threshold (50%); the final models have one per condition.
+  const thresholds = Array.from(new Set(findings.map(thresholdOf)));
+  const thresholdNote = thresholds.length === 1
+    ? `review threshold ${(thresholds[0] * 100).toFixed(0)}%`
+    : 'review threshold set per condition';
 
   const summary = flagged.length === 0
     ? `No condition scored above the review threshold among the ${findings.length} conditions this tool screens. ` +
@@ -100,7 +106,7 @@ export default function Results({ result, preview, onReset }: { result: Result; 
           <section className="card p-4 md:p-6">
             <div className="flex flex-wrap items-baseline justify-between gap-2">
               <h3 className="text-xl font-semibold">Findings</h3>
-              <p className="text-[13px] text-ink-muted">{findings.length} conditions screened · review threshold 50%</p>
+              <p className="text-[13px] text-ink-muted">{findings.length} conditions screened · {thresholdNote}</p>
             </div>
             <p className="mt-1 text-[13px] text-ink-muted">Select a finding to see its heatmap and each model's score.</p>
             <ul className="mt-4 space-y-2.5">

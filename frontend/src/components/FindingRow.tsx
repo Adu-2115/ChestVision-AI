@@ -1,5 +1,5 @@
 import React from 'react';
-import { MODEL_LABELS, ModelScores, Prediction } from '../api';
+import { MODEL_LABELS, ModelScores, Prediction, thresholdOf } from '../api';
 import { Button, ChevronIcon, StatusChip, formatScore } from './ui';
 
 const AGREEMENT = [
@@ -9,11 +9,11 @@ const AGREEMENT = [
 ];
 export const modelsDisagree = (p: Prediction) => (p.disagreement ?? 0) >= 0.35;
 
-function ScoreBar({ value, flagged, label }: { value: number; flagged: boolean; label: string }) {
+function ScoreBar({ value, flagged, label, threshold }: { value: number; flagged: boolean; label: string; threshold: number }) {
   return (
     <div role="img" aria-label={label} className="relative h-2 rounded-full bg-neutral-bg">
       <div className={`h-2 rounded-full ${flagged ? 'bg-flag-bar' : 'bg-neutral-bar'}`} style={{ width: `${Math.round(value * 100)}%` }} />
-      <div className="absolute -top-1 left-1/2 w-0.5 h-4 bg-ink" />
+      <div className="absolute -top-1 w-0.5 h-4 bg-ink" style={{ left: `${Math.round(threshold * 100)}%` }} />
     </div>
   );
 }
@@ -30,7 +30,13 @@ interface Props {
 export default function FindingRow({ prediction: p, selected, expanded, hasDetail, onSelect, onAbout }: Props) {
   const id = `why-${p.disease.replace(/\W+/g, '-')}`;
   const scores = p.model_scores;
-  const present = scores ? (Object.values(scores).filter(v => v !== null && v !== undefined) as number[]) : [];
+  // Only the models averaged into the score count towards the range; a model
+  // listed outside `scored_models` is shown as a reference opinion.
+  const isScored = (key: string) => !p.scored_models || p.scored_models.includes(key);
+  const present = scores
+    ? (Object.entries(scores).filter(([k, v]) => isScored(k) && v !== null && v !== undefined).map(([, v]) => v) as number[])
+    : [];
+  const threshold = thresholdOf(p);
   const agreement = p.disagreement === undefined ? null : AGREEMENT.find(a => p.disagreement! < a.below)!;
 
   return (
@@ -49,8 +55,9 @@ export default function FindingRow({ prediction: p, selected, expanded, hasDetai
           </span>
         </span>
         <span className="block mt-3">
-          <ScoreBar value={p.probability} flagged={p.positive}
-                    label={`Model score ${formatScore(p.probability)}. Review threshold 50%.`} />
+          <ScoreBar value={p.probability} flagged={p.positive} threshold={threshold}
+                    label={`Model score ${formatScore(p.probability)}. Review threshold ${formatScore(threshold)}.`} />
+          <span className="block mt-1.5 text-[12px] text-ink-muted">Review threshold {formatScore(threshold)}</span>
         </span>
       </button>
 
@@ -64,7 +71,10 @@ export default function FindingRow({ prediction: p, selected, expanded, hasDetai
                 const covered = s !== null && s !== undefined;
                 return (
                   <li key={key} className="grid grid-cols-[130px_1fr_56px] items-center gap-3 text-[13px]">
-                    <span className="text-ink-2">{MODEL_LABELS[key]}</span>
+                    <span className="text-ink-2">
+                      {MODEL_LABELS[key]}
+                      {!isScored(key) && <span className="block text-[12px] text-ink-muted">Reference only, not in the score</span>}
+                    </span>
                     {covered ? (
                       <span className="h-1.5 rounded-full bg-neutral-bg" aria-hidden="true">
                         <span className="block h-1.5 rounded-full bg-neutral-bar" style={{ width: `${Math.round(s! * 100)}%` }} />

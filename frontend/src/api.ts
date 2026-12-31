@@ -15,7 +15,14 @@ export interface Prediction {
   model_scores?: ModelScores;
   disagreement?: number;
   n_models_used?: number;
+  /** Review threshold for this condition (0 to 1). Older results have none and used 0.5. */
+  threshold?: number;
+  /** Models averaged into the score. Any other model shown is a reference opinion only. */
+  scored_models?: string[];
 }
+
+export const DEFAULT_THRESHOLD = 0.5;
+export const thresholdOf = (p: Prediction) => p.threshold ?? DEFAULT_THRESHOLD;
 
 export interface DiseaseDetail {
   disease: string;
