@@ -92,3 +92,22 @@ test('results without a threshold still show the single 50% threshold', () => {
   render(<Results result={result} preview={null} onReset={() => {}} />);
   expect(screen.getByText(/review threshold 50%/)).toBeInTheDocument();
 });
+
+test('marks a split decision and explains what the threshold means', () => {
+  const split: Result = {
+    ...result,
+    predictions: [{
+      ...prediction('Consolidation', 0.065, [0.04, 0.09, 0.9]), positive: true, threshold: 0.06,
+      scored_models: ['efficientnet_b0', 'mobilenet_v2'], disagreement: 0.05, split_decision: true,
+      threshold_validation: { sensitivity: 0.8, specificity: 0.546 },
+    }],
+    heatmaps: {},
+  };
+  render(<Results result={split} preview={null} onReset={() => {}} />);
+  const row = rows()[0];
+  expect(within(row).getByText('Models split')).toBeInTheDocument();
+  expect(within(row).queryByText('Models disagree')).not.toBeInTheDocument();
+  fireEvent.click(within(row).getAllByRole('button')[0]);
+  expect(within(row).getByText(/Treat this finding as borderline/)).toBeInTheDocument();
+  expect(within(row).getByText(/flagged 80% of those labelled with consolidation and\s+also 45% of those without it/)).toBeInTheDocument();
+});

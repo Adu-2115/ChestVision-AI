@@ -19,6 +19,10 @@ export interface Prediction {
   threshold?: number;
   /** Models averaged into the score. Any other model shown is a reference opinion only. */
   scored_models?: string[];
+  /** One scored model is at or above the review threshold and another is below it. */
+  split_decision?: boolean;
+  /** How this threshold behaved on the validation split (CheXpert labels). */
+  threshold_validation?: { sensitivity: number | null; specificity: number | null };
 }
 
 export const DEFAULT_THRESHOLD = 0.5;

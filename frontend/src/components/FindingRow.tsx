@@ -8,6 +8,13 @@ const AGREEMENT = [
   { below: Infinity, label: 'Models disagree', help: 'Models give very different scores. This image needs direct review by a clinician.' },
 ];
 export const modelsDisagree = (p: Prediction) => (p.disagreement ?? 0) >= 0.35;
+// One model at or above the review threshold, the other below: a borderline result.
+export const modelsSplit = (p: Prediction) => !!p.split_decision && !modelsDisagree(p);
+const SPLIT = {
+  label: 'Models split',
+  help: 'One model scored this at or above the review threshold and the other below it. Treat this finding as borderline.',
+};
+const pct = (v: number) => `${Math.round(v * 100)}%`;
 
 function ScoreBar({ value, flagged, label, threshold }: { value: number; flagged: boolean; label: string; threshold: number }) {
   return (
@@ -37,7 +44,9 @@ export default function FindingRow({ prediction: p, selected, expanded, hasDetai
     ? (Object.entries(scores).filter(([k, v]) => isScored(k) && v !== null && v !== undefined).map(([, v]) => v) as number[])
     : [];
   const threshold = thresholdOf(p);
-  const agreement = p.disagreement === undefined ? null : AGREEMENT.find(a => p.disagreement! < a.below)!;
+  const agreement = modelsSplit(p) ? SPLIT
+    : p.disagreement === undefined ? null : AGREEMENT.find(a => p.disagreement! < a.below)!;
+  const tv = p.threshold_validation;
 
   return (
     <li className={`rounded-control border ${selected ? 'border-accent bg-accent-tint/40' : 'border-line bg-card'}`}>
@@ -48,6 +57,7 @@ export default function FindingRow({ prediction: p, selected, expanded, hasDetai
             <span className="text-[15px] font-semibold">{p.disease}</span>
             <StatusChip status={p.positive ? 'flagged' : 'below'} />
             {modelsDisagree(p) && <StatusChip status="disagree" />}
+            {modelsSplit(p) && <StatusChip status="split" />}
           </span>
           <span className="flex items-center gap-2 shrink-0">
             <span className="font-mono tabular text-[15px] font-medium">{formatScore(p.probability)}</span>
@@ -95,6 +105,13 @@ export default function FindingRow({ prediction: p, selected, expanded, hasDetai
                 <> Model range <span className="font-mono tabular">{formatScore(Math.min(...present))}</span> to{' '}
                   <span className="font-mono tabular">{formatScore(Math.max(...present))}</span>.</>
               )}
+            </p>
+          )}
+          {tv && tv.sensitivity != null && tv.specificity != null && (
+            <p className="text-[13px] text-ink-2 leading-relaxed">
+              <span className="font-semibold">What this threshold means.</span> On the validation images, a threshold
+              of {formatScore(threshold)} flagged {pct(tv.sensitivity)} of those labelled with {p.disease.toLowerCase()} and
+              also {pct(1 - tv.specificity)} of those without it. A flag is a prompt to review, not a finding.
             </p>
           )}
           {hasDetail && <Button variant="ghost" size="sm" className="-ml-3" onClick={onAbout}>About this condition</Button>}

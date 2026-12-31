@@ -53,12 +53,13 @@ export function Button({ variant = 'secondary', size = 'md', className = '', typ
 }
 
 /* ---- Status chip: always icon + word + colour ----------------------------- */
-export type Status = 'flagged' | 'below' | 'disagree';
+export type Status = 'flagged' | 'below' | 'disagree' | 'split';
 
 const STATUS: Record<Status, { label: string; cls: string; Icon: (p: IconProps) => React.ReactElement }> = {
   flagged: { label: 'Flagged for review', cls: 'bg-flag-bg text-flag-text', Icon: TriangleMark },
   below: { label: 'Below threshold', cls: 'bg-neutral-bg text-neutral-text', Icon: DotMark },
   disagree: { label: 'Models disagree', cls: 'bg-caution-bg text-caution-text', Icon: DiamondMark },
+  split: { label: 'Models split', cls: 'bg-caution-bg text-caution-text', Icon: DiamondMark },
 };
 
 export function StatusChip({ status }: { status: Status }) {

@@ -120,6 +120,8 @@ def _build_prediction_block(predictions: list, spatial_data: dict = None) -> str
             flag = ('  <-- MODELS DISAGREE, express uncertainty'
                     if disagreement > DISAGREEMENT_THRESHOLD else '')
             line += f" | model_disagreement={disagreement:.2f}{flag}"
+        if p.get('split_decision'):
+            line += '  <-- MODELS SPLIT across the review threshold, treat as borderline'
 
         if is_flagged(p) and spatial_data and p['disease'] in spatial_data:
             sp = spatial_data[p['disease']]
@@ -202,7 +204,7 @@ HARD RULES (a violation makes the report clinically unsafe):
    - "{TIER_CONSISTENT}" -> definitive language permitted
    - "{TIER_SUGGESTIVE}" -> hedged language
    - "{TIER_BORDERLINE}" -> explicitly tentative; recommend correlation or repeat imaging
-4. If a disease is flagged MODELS DISAGREE, state that the models were not in agreement and that the finding needs confirmation, regardless of its score.
+4. If a disease is flagged MODELS DISAGREE or MODELS SPLIT, state that the models were not in agreement and that the finding needs confirmation, regardless of its score.
 5. State pertinent NEGATIVES: for clinically important diseases with status={STATUS_BELOW}, briefly note their absence.
 6. Ground the differential and impression in the actual spatial distribution and the patient's age and sex.
 

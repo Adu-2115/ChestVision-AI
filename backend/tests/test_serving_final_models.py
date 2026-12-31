@@ -306,3 +306,50 @@ def test_rule_impression_for_a_low_score_flag_is_tentative(monkeypatch):
     out = report.build_report([{'disease': 'Consolidation', 'probability': 0.12, 'positive': True}])
     assert report.TIER_BORDERLINE in out['impression']
     assert report.TIER_NEGATIVE not in out['impression']
+
+
+# ── Split decisions: models on opposite sides of the review threshold ──
+# After calibration the two models rarely differ by 0.30+ (under 1% of
+# validation scores), but on 8-14% of scores per condition one model is above
+# the threshold and the other below. That is the disagreement worth showing.
+
+_TWO = ('efficientnet_b0', 'mobilenet_v2')
+
+
+def test_split_decision_when_models_fall_on_opposite_sides_of_the_threshold():
+    scores = {'efficientnet_b0': 0.04, 'mobilenet_v2': 0.09, 'torchxrayvision': 0.9}
+    out = EnsemblePredictor.aggregate_scores('Consolidation', scores, threshold=0.06, scored_models=_TWO)
+    assert out['split_decision'] is True
+    assert out['disagreement'] == pytest.approx(0.05)     # small gap, still a split
+
+
+def test_no_split_when_both_models_are_on_the_same_side():
+    above = EnsemblePredictor.aggregate_scores(
+        'Edema', {'efficientnet_b0': 0.40, 'mobilenet_v2': 0.70, 'torchxrayvision': None}, 0.33, scored_models=_TWO)
+    below = EnsemblePredictor.aggregate_scores(
+        'Edema', {'efficientnet_b0': 0.10, 'mobilenet_v2': 0.30, 'torchxrayvision': 0.9}, 0.33, scored_models=_TWO)
+    assert above['split_decision'] is False and below['split_decision'] is False
+
+
+def test_reference_model_cannot_cause_a_split():
+    scores = {'efficientnet_b0': 0.10, 'mobilenet_v2': 0.12, 'torchxrayvision': 0.95}
+    out = EnsemblePredictor.aggregate_scores('Edema', scores, threshold=0.33, scored_models=_TWO)
+    assert out['split_decision'] is False
+
+
+def test_llm_prediction_block_marks_split_decisions():
+    from src import report
+    block = report._build_prediction_block([
+        {'disease': 'Consolidation', 'probability': 0.065, 'positive': True, 'disagreement': 0.05, 'split_decision': True},
+        {'disease': 'Edema', 'probability': 0.10, 'positive': False, 'disagreement': 0.02, 'split_decision': False},
+    ])
+    cons, edema = block.splitlines()
+    assert 'MODELS SPLIT' in cons and 'MODELS SPLIT' not in edema
+
+
+def test_final_mode_exposes_validation_figures_for_each_threshold():
+    t = _thresholds()
+    t['classes']['Edema'].update(sensitivity=0.8, specificity=0.736)
+    mode = serving.resolve_serving_mode(_final_ckpt(), _final_ckpt(), t)
+    assert mode['threshold_stats']['Edema'] == {'sensitivity': 0.8, 'specificity': 0.736}
+    assert mode['threshold_stats']['Atelectasis'] == {'sensitivity': None, 'specificity': None}

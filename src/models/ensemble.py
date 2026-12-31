@@ -69,6 +69,7 @@ class EnsemblePredictor:
         self.final_mode      = mode['final']
         self.serving_version = mode['serving_version']
         self.thresholds      = mode['thresholds']        # {disease: threshold} or None
+        self.threshold_stats = mode['threshold_stats']   # validation sensitivity/specificity per disease
         self.scored_models   = mode['scored_models']     # None = average every model
         self.weights         = mode['weights']
         self.image_only      = self.final_mode           # final models take zeros for age/sex
@@ -161,6 +162,12 @@ class EnsemblePredictor:
 
         avg_score = sum(weights[m] * s for m, s in used.items()) / sum(weights[m] for m in used)
         disagreement = max(used.values()) - min(used.values())
+        # Split decision: at least one scored model at or above the review
+        # threshold and at least one below it. With calibrated scores the
+        # models rarely differ by a large margin, so this is the disagreement
+        # that actually occurs (about one score in ten per condition).
+        sides = {s >= threshold for s in used.values()}
+        split_decision = len(sides) == 2
 
         return {
             'disease':       disease,
@@ -170,6 +177,7 @@ class EnsemblePredictor:
             'model_scores':  model_scores,
             'scored_models': list(used),
             'disagreement':  round(disagreement, 4),
+            'split_decision': split_decision,
             'n_models_used': len(used),
         }
 
@@ -217,9 +225,14 @@ class EnsemblePredictor:
             # Final mode: the per-class validation threshold. Legacy: the
             # single threshold passed in (0.5).
             class_threshold = self.thresholds[disease] if self.thresholds else threshold
-            results.append(self.aggregate_scores(
+            result = self.aggregate_scores(
                 disease, model_scores, class_threshold,
-                scored_models=self.scored_models, weights=self.weights))
+                scored_models=self.scored_models, weights=self.weights)
+            if self.threshold_stats:
+                # How this threshold behaved on the validation split, so the
+                # page can say what a flag means for this condition.
+                result['threshold_validation'] = self.threshold_stats[disease]
+            results.append(result)
 
         results.sort(key=lambda x: x['probability'], reverse=True)
         return results

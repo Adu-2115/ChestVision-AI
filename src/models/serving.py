@@ -114,7 +114,7 @@ def resolve_serving_mode(efficientnet_ckpt: dict, mobilenet_ckpt: dict, threshol
         raise ValueError('refusing to mix a final serving checkpoint with a legacy one')
     if not eff_final:
         return {'final': False, 'serving_version': None, 'thresholds': None,
-                'scored_models': None, 'weights': None}
+                'threshold_stats': None, 'scored_models': None, 'weights': None}
 
     v_eff = efficientnet_ckpt.get('serving_version')
     v_mob = mobilenet_ckpt.get('serving_version')
@@ -137,6 +137,8 @@ def resolve_serving_mode(efficientnet_ckpt: dict, mobilenet_ckpt: dict, threshol
         'final': True,
         'serving_version': v_eff,
         'thresholds': {c: float(v['threshold']) for c, v in thresholds['classes'].items()},
+        'threshold_stats': {c: {'sensitivity': v.get('sensitivity'), 'specificity': v.get('specificity')}
+                            for c, v in thresholds['classes'].items()},
         'scored_models': scored,
         'weights': {m: float(weights[m]) for m in scored},
     }
