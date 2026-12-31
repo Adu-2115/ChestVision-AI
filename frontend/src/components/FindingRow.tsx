@@ -12,7 +12,7 @@ export const modelsDisagree = (p: Prediction) => (p.disagreement ?? 0) >= 0.35;
 export const modelsSplit = (p: Prediction) => !!p.split_decision && !modelsDisagree(p);
 const SPLIT = {
   label: 'Models split',
-  help: 'One model scored this at or above the review threshold and the other below it. Treat this finding as borderline.',
+  help: 'The models fell on both sides of the review threshold for this finding. Interpret with extra caution.',
 };
 const pct = (v: number) => `${Math.round(v * 100)}%`;
 

@@ -353,3 +353,49 @@ def test_final_mode_exposes_validation_figures_for_each_threshold():
     mode = serving.resolve_serving_mode(_final_ckpt(), _final_ckpt(), t)
     assert mode['threshold_stats']['Edema'] == {'sensitivity': 0.8, 'specificity': 0.736}
     assert mode['threshold_stats']['Atelectasis'] == {'sensitivity': None, 'specificity': None}
+
+
+# ── Written summary must not contradict the page ──
+# Wording follows the vault note "04 Copy and Safety Language": never a
+# verdict of "normal", and a split between models is always stated.
+
+def _rule_report(preds, monkeypatch):
+    from src import report
+    monkeypatch.setattr(report, 'generate_llm_report', lambda *a, **k: None)
+    return report.build_report(preds)
+
+
+def _pred(disease, prob, positive, split):
+    return {'disease': disease, 'probability': prob, 'positive': positive, 'threshold': 0.3,
+            'disagreement': 0.05, 'split_decision': split}
+
+
+def test_nothing_flagged_summary_never_says_normal(monkeypatch):
+    rep = _rule_report([_pred('Edema', 0.1, False, False)], monkeypatch)
+    text = (rep['findings'] + ' ' + rep['impression']).lower()
+    for banned in ('normal', 'clear', 'no significant', 'no disease'):
+        assert banned not in text, banned
+    assert 'does not rule out disease' in text
+    assert 'does not assess other conditions' in text
+
+
+def test_split_below_threshold_is_stated_in_the_summary(monkeypatch):
+    rep = _rule_report([_pred('Atelectasis', 0.27, False, True), _pred('Edema', 0.1, False, False)], monkeypatch)
+    assert 'Atelectasis' in rep['findings'] and 'did not agree' in rep['findings']
+    assert 'Edema' not in rep['findings']
+    assert rep['all_predictions'][0]['split_decision'] is True
+    assert rep['all_predictions'][1]['split_decision'] is False
+
+
+def test_split_note_is_added_even_when_the_llm_wrote_the_summary(monkeypatch):
+    from src import report
+    monkeypatch.setattr(report, 'generate_llm_report', lambda *a, **k: {
+        'findings': 'LLM text.', 'impression': 'LLM impression.', 'recommendations': ['x']})
+    rep = report.build_report([_pred('Consolidation', 0.07, True, True)])
+    assert rep['findings'].startswith('LLM text.')
+    assert 'Consolidation' in rep['findings'] and 'did not agree' in rep['findings']
+
+
+def test_no_split_note_when_models_agree(monkeypatch):
+    rep = _rule_report([_pred('Edema', 0.6, True, False)], monkeypatch)
+    assert 'did not agree' not in rep['findings']

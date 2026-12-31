@@ -205,7 +205,7 @@ HARD RULES (a violation makes the report clinically unsafe):
    - "{TIER_SUGGESTIVE}" -> hedged language
    - "{TIER_BORDERLINE}" -> explicitly tentative; recommend correlation or repeat imaging
 4. If a disease is flagged MODELS DISAGREE or MODELS SPLIT, state that the models were not in agreement and that the finding needs confirmation, regardless of its score.
-5. State pertinent NEGATIVES: for clinically important diseases with status={STATUS_BELOW}, briefly note their absence.
+5. For clinically important diseases with status={STATUS_BELOW}, briefly note that they scored below the review threshold. Do not call them absent, and never describe the image or any structure as normal or clear. If such a disease is marked MODELS SPLIT, rule 4 applies instead: say the models were not in agreement and it needs confirmation.
 6. Ground the differential and impression in the actual spatial distribution and the patient's age and sex.
 
 Return EXACTLY this JSON shape and nothing else (no markdown, no code fences):
@@ -342,6 +342,13 @@ def build_report(predictions, image_filename='uploaded_image.jpg',
         recommendations = _build_rule_recommendations(positives)
         llm_generated   = False
 
+    # Stated by rule, not left to the language model: a split between the
+    # scored models must always appear, so the summary and PDF cannot
+    # contradict the "Models split" marker on the page.
+    split_note = _build_split_note(predictions)
+    if split_note:
+        findings_text = f'{findings_text} {split_note}'
+
     disclaimer_rec = 'This report is AI-generated and must be reviewed by a qualified radiologist.'
     if disclaimer_rec not in recommendations:
         recommendations.append(disclaimer_rec)
@@ -372,7 +379,8 @@ def build_report(predictions, image_filename='uploaded_image.jpg',
             # and PDF reports show the same flag the results page showed.
             {'disease': p['disease'], 'probability': round(p['probability'], 4),
              'positive': is_flagged(p),
-             'threshold': p.get('threshold', threshold)}
+             'threshold': p.get('threshold', threshold),
+             'split_decision': bool(p.get('split_decision', False))}
             for p in predictions
         ],
         'positive_findings': positives,
@@ -390,12 +398,30 @@ def build_report(predictions, image_filename='uploaded_image.jpg',
     }
 
 
+# Wording from the vault note "04 Copy and Safety Language": never a verdict
+# of "normal" or "clear"; say what was and was not assessed.
+NOTHING_FLAGGED = (
+    'No condition scored at or above its review threshold among the '
+    f'{len(DISEASE_INFO)} conditions this tool screens. This does not rule out '
+    'disease, and the tool does not assess other conditions.'
+)
+
+
+def _build_split_note(predictions: list) -> str:
+    """One sentence naming the conditions the scored models were split on, or ''."""
+    names = [p['disease'] for p in predictions if p.get('split_decision')]
+    if not names:
+        return ''
+    return (
+        f"The models did not agree on {', '.join(names)}: one scored it at or above "
+        'the review threshold and the other below. Interpret with extra caution '
+        'and review the image directly.'
+    )
+
+
 def _build_rule_findings(positives: list) -> str:
     if not positives:
-        return (
-            'No significant acute cardiopulmonary abnormality detected. '
-            'Lung fields appear clear. Cardiac silhouette within normal limits.'
-        )
+        return NOTHING_FLAGGED
     lines = []
     for p in positives:
         info = DISEASE_INFO[p['disease']]
@@ -409,7 +435,7 @@ def _build_rule_findings(positives: list) -> str:
 
 def _build_rule_impression(positives: list) -> str:
     if not positives:
-        return 'No significant findings detected. Normal chest radiograph.'
+        return 'Nothing was flagged for review. This does not rule out disease.'
     if len(positives) == 1:
         d    = positives[0]['disease']
         prob = positives[0]['probability']

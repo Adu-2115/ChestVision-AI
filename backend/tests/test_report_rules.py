@@ -17,8 +17,10 @@ def make_prediction(disease, probability):
 
 
 def test_no_findings_when_all_negative():
+    # Wording from the vault copy note: state what was screened, never "normal".
     findings = _build_rule_findings([])
-    assert 'no significant' in findings.lower()
+    assert 'no condition scored at or above its review threshold' in findings.lower()
+    assert 'does not rule out disease' in findings.lower()
 
 
 def test_single_positive_finding_impression():

@@ -27,15 +27,15 @@ The uploaded image file is deleted from the server when the analysis finishes. S
 
 ## How accurate is it?
 
-Measured once, on 2026-12-31, on a held-out test set of 18,891 front-view CheXpert images from 6,454 patients. No patient in the test set appears in training or validation. The figures are for the two-model average that the site serves.
+Measured once, on 2026-12-31, on a held-out test set of 18,891 front-view CheXpert images from 6,454 patients. No patient in the test set appears in training or validation. The figures are for the two-model average in this repository (version `final-v1-2026-10-19`).
 
-| Condition | AUC | Sensitivity | Specificity | Share of images flagged | Flags that match the label |
+| Condition | AUC (95% interval) | Sensitivity | Specificity | Share of images flagged | Flags that match the label |
 |---|---|---|---|---|---|
-| Atelectasis | 0.699 | 0.795 | 0.489 | 59.8% | 41% |
-| Cardiomegaly | 0.867 | 0.788 | 0.801 | 27.3% | 36% |
-| Consolidation | 0.738 | 0.810 | 0.542 | 48.2% | 12% |
-| Edema | 0.854 | 0.815 | 0.739 | 43.9% | 60% |
-| Pleural effusion | 0.877 | 0.805 | 0.786 | 45.3% | 72% |
+| Atelectasis | 0.699 (0.691 to 0.709) | 0.795 | 0.489 | 59.8% | 41% |
+| Cardiomegaly | 0.867 (0.858 to 0.878) | 0.788 | 0.801 | 27.3% | 36% |
+| Consolidation | 0.738 (0.723 to 0.755) | 0.810 | 0.542 | 48.2% | 12% |
+| Edema | 0.854 (0.848 to 0.861) | 0.815 | 0.739 | 43.9% | 60% |
+| Pleural effusion | 0.877 (0.871 to 0.884) | 0.805 | 0.786 | 45.3% | 72% |
 
 Mean AUC is 0.807 (95% interval 0.803 to 0.811, resampling patients). Each model alone scores 0.802 and 0.800. Calibration error (ECE) is 0.012.
 

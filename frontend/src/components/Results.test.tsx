@@ -108,6 +108,6 @@ test('marks a split decision and explains what the threshold means', () => {
   expect(within(row).getByText('Models split')).toBeInTheDocument();
   expect(within(row).queryByText('Models disagree')).not.toBeInTheDocument();
   fireEvent.click(within(row).getAllByRole('button')[0]);
-  expect(within(row).getByText(/Treat this finding as borderline/)).toBeInTheDocument();
+  expect(within(row).getByText(/Interpret with extra caution/)).toBeInTheDocument();
   expect(within(row).getByText(/flagged 80% of those labelled with consolidation and\s+also 45% of those without it/)).toBeInTheDocument();
 });
