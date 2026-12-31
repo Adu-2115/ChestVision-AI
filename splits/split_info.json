@@ -1,0 +1,75 @@
+{
+  "seed": 42,
+  "val_frac": 0.1,
+  "test_frac": 0.1,
+  "frontal_images_total": 191027,
+  "patients_total": 64534,
+  "splits": {
+    "train": {
+      "patients": 51626,
+      "images": 152929,
+      "positive_share": {
+        "Atelectasis": 0.1559,
+        "Cardiomegaly": 0.1213,
+        "Consolidation": 0.068,
+        "Edema": 0.2599,
+        "Pleural Effusion": 0.4029
+      },
+      "uncertain_share": {
+        "Atelectasis": 0.1574,
+        "Cardiomegaly": 0.0354,
+        "Consolidation": 0.1285,
+        "Edema": 0.0618,
+        "Pleural Effusion": 0.05
+      }
+    },
+    "val": {
+      "patients": 6454,
+      "images": 19207,
+      "positive_share": {
+        "Atelectasis": 0.1557,
+        "Cardiomegaly": 0.1282,
+        "Consolidation": 0.0666,
+        "Edema": 0.2613,
+        "Pleural Effusion": 0.3979
+      },
+      "uncertain_share": {
+        "Atelectasis": 0.1501,
+        "Cardiomegaly": 0.0336,
+        "Consolidation": 0.1219,
+        "Edema": 0.0619,
+        "Pleural Effusion": 0.0515
+      }
+    },
+    "test": {
+      "patients": 6454,
+      "images": 18891,
+      "positive_share": {
+        "Atelectasis": 0.1526,
+        "Cardiomegaly": 0.1258,
+        "Consolidation": 0.0687,
+        "Edema": 0.2597,
+        "Pleural Effusion": 0.4043
+      },
+      "uncertain_share": {
+        "Atelectasis": 0.1541,
+        "Cardiomegaly": 0.0341,
+        "Consolidation": 0.1266,
+        "Edema": 0.0624,
+        "Pleural Effusion": 0.0496
+      }
+    }
+  },
+  "official_valid": {
+    "images": 202,
+    "patients": 200,
+    "patient_overlap_with_train_csv": 0
+  },
+  "legacy_split_leakage": {
+    "val_images": 28655,
+    "val_patients": 19815,
+    "val_patients_also_in_train": 14514,
+    "share_of_val_patients_leaked": 0.7325,
+    "share_of_val_images_from_leaked_patients": 0.8032
+  }
+}

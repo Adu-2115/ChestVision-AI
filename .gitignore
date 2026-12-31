@@ -35,3 +35,10 @@ notebooks/
 # OS
 .DS_Store
 Thumbs.db
+# Experiment outputs (checkpoints, logs, predictions)
+runs/
+
+# Knowledge base (some sources restrict redistribution) and the Hugging Face
+# Space clone (its own git repo). Both live here but are not part of this repo.
+kb/
+hf-space/
