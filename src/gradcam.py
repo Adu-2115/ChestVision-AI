@@ -102,8 +102,13 @@ class DemographicsWrapper(torch.nn.Module):
 
 
 def generate_heatmap(model, tensor, device, class_idx,
-                     age: float = 60.0, sex: str = 'Unknown'):
-    demographics  = encode_demographics(age=age, sex=sex).unsqueeze(0).to(device)
+                     age: float = 60.0, sex: str = 'Unknown',
+                     image_only: bool = False):
+    # image_only=True for the final models: they were trained with zeros for
+    # age/sex, so the heatmap must explain the same forward pass that produced
+    # the score.
+    from src.models.serving import demographics_tensor
+    demographics  = demographics_tensor(image_only, age=age, sex=sex).unsqueeze(0).to(device)
     wrapped_model = DemographicsWrapper(model, demographics)
     target_layers = [wrapped_model.model.backbone.features[-1]]
     cam           = GradCAM(model=wrapped_model, target_layers=target_layers)

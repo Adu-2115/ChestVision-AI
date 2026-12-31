@@ -8,6 +8,7 @@ if os.name == 'nt':
     sys.path.append(r'D:\Projects\ChestVision-AI')
 
 from src.dataset import DISEASE_COLS
+from src.models.serving import is_flagged
 
 DISEASE_INFO = {
     'Atelectasis': {
@@ -61,6 +62,12 @@ TIER_NEGATIVE   = 'no significant evidence of'
 
 DISAGREEMENT_THRESHOLD = 0.30
 
+# Review status shown to the LLM for every disease. "Present" and "absent" in
+# the prompt rules are keyed to this, never to a fixed score: the final models
+# use a different review threshold per condition.
+STATUS_FLAGGED = 'FLAGGED'
+STATUS_BELOW   = 'below threshold'
+
 
 def _confidence_tier(prob: float) -> str:
     """Map a calibrated probability to the certainty language it permits."""
@@ -73,6 +80,28 @@ def _confidence_tier(prob: float) -> str:
     return TIER_NEGATIVE
 
 
+def _tier_for(prediction: dict) -> str:
+    """
+    Certainty language for one prediction, consistent with its review flag.
+
+    The bands in _confidence_tier assume a 0.5 review threshold. The final
+    models use a lower, per-class threshold, so a finding can be flagged at,
+    say, 12%. Wording must never contradict the flag:
+      - not flagged      -> negative wording, whatever the score
+      - flagged          -> at least the most tentative positive wording
+                            ("possible / borderline"); stronger wording still
+                            needs the same 65% / 80% scores as before
+    Predictions without a 'positive' field (older stored scans) keep the
+    score-only bands.
+    """
+    tier = _confidence_tier(prediction['probability'])
+    if 'positive' not in prediction:
+        return tier
+    if not prediction['positive']:
+        return TIER_NEGATIVE
+    return TIER_BORDERLINE if tier == TIER_NEGATIVE else tier
+
+
 def _build_prediction_block(predictions: list, spatial_data: dict = None) -> str:
     """
     Render every disease as one structured line: score, confidence tier,
@@ -83,7 +112,8 @@ def _build_prediction_block(predictions: list, spatial_data: dict = None) -> str
     lines = []
     for p in predictions:
         prob = p['probability']
-        line = f"{p['disease']}: {prob * 100:.1f}% [{_confidence_tier(prob)}]"
+        status = STATUS_FLAGGED if is_flagged(p) else STATUS_BELOW
+        line = f"{p['disease']}: {prob * 100:.1f}% [{_tier_for(p)}] | status={status}"
 
         disagreement = p.get('disagreement')
         if disagreement is not None:
@@ -91,7 +121,7 @@ def _build_prediction_block(predictions: list, spatial_data: dict = None) -> str
                     if disagreement > DISAGREEMENT_THRESHOLD else '')
             line += f" | model_disagreement={disagreement:.2f}{flag}"
 
-        if prob >= 0.50 and spatial_data and p['disease'] in spatial_data:
+        if is_flagged(p) and spatial_data and p['disease'] in spatial_data:
             sp = spatial_data[p['disease']]
             if isinstance(sp, dict):
                 zones = ', '.join(sp.get('activated_regions', [])[:3]) or 'diffuse / no focal zone'
@@ -127,7 +157,7 @@ def generate_llm_report(predictions: list, findings: str,
         print("GROQ_API_KEY not set, using rule-based report.")
         return None
 
-    positives = [p for p in predictions if p['probability'] >= 0.5]
+    positives = [p for p in predictions if is_flagged(p)]
     if not positives:
         return None
 
@@ -159,21 +189,21 @@ def generate_llm_report(predictions: list, findings: str,
 
 PATIENT: {patient_context}
 
-MODEL PREDICTIONS (all diseases; score, confidence tier, and - for positives - the exact Grad-CAM zones the model attended to):
+MODEL PREDICTIONS (all diseases; score, confidence tier, review status, and - for flagged diseases - the exact Grad-CAM zones the model attended to). Each disease has its own review threshold, so a low score can still be flagged; trust the status, not the size of the score:
 {prediction_block}
 
 DISEASE REFERENCE VOCABULARY (textbook descriptions - use as vocabulary ONLY, never report these as findings unless the Grad-CAM zones above support them):
 {reference_block}
 
 HARD RULES (a violation makes the report clinically unsafe):
-1. Describe ONLY diseases scored >=50% as present. Do not introduce any disease not in the list above.
+1. Describe ONLY diseases with status={STATUS_FLAGGED} as present. Do not introduce any disease not in the list above.
 2. Grad-CAM zones are the ONLY source of spatial and laterality claims. If a positive disease has no zones listed, describe it without inventing a location. Never contradict the zones.
 3. Match your certainty language to each disease's confidence tier exactly:
    - "{TIER_CONSISTENT}" -> definitive language permitted
    - "{TIER_SUGGESTIVE}" -> hedged language
    - "{TIER_BORDERLINE}" -> explicitly tentative; recommend correlation or repeat imaging
 4. If a disease is flagged MODELS DISAGREE, state that the models were not in agreement and that the finding needs confirmation, regardless of its score.
-5. State pertinent NEGATIVES: for clinically important diseases scored <50%, briefly note their absence.
+5. State pertinent NEGATIVES: for clinically important diseases with status={STATUS_BELOW}, briefly note their absence.
 6. Ground the differential and impression in the actual spatial distribution and the patient's age and sex.
 
 Return EXACTLY this JSON shape and nothing else (no markdown, no code fences):
@@ -282,7 +312,11 @@ def build_report(predictions, image_filename='uploaded_image.jpg',
     spatial_data: Grad-CAM spatial descriptions from gradcam.get_spatial_description()
     """
     now       = datetime.now()
-    positives = [p for p in predictions if p['probability'] >= threshold]
+    # Flag status is decided at inference time (per-class thresholds for the
+    # final models); `threshold` is only the fallback for predictions that
+    # carry no 'positive' field.
+    positives = [p for p in predictions
+                 if (p['positive'] if 'positive' in p else p['probability'] >= threshold)]
 
     findings_text = _build_rule_findings(positives)
 
@@ -332,7 +366,11 @@ def build_report(predictions, image_filename='uploaded_image.jpg',
         'image_filename':    image_filename,
         'llm_generated':     llm_generated,
         'all_predictions':   [
-            {'disease': p['disease'], 'probability': round(p['probability'], 4)}
+            # 'positive' and 'threshold' travel with the score so the text
+            # and PDF reports show the same flag the results page showed.
+            {'disease': p['disease'], 'probability': round(p['probability'], 4),
+             'positive': is_flagged(p),
+             'threshold': p.get('threshold', threshold)}
             for p in predictions
         ],
         'positive_findings': positives,
@@ -359,7 +397,7 @@ def _build_rule_findings(positives: list) -> str:
     lines = []
     for p in positives:
         info = DISEASE_INFO[p['disease']]
-        tier = _confidence_tier(p['probability'])
+        tier = _tier_for(p)
         lines.append(
             f"{p['disease']} ({p['probability']*100:.1f}%, {tier}): "
             f"{info['findings']} Region: {info['region']}."
@@ -373,7 +411,7 @@ def _build_rule_impression(positives: list) -> str:
     if len(positives) == 1:
         d    = positives[0]['disease']
         prob = positives[0]['probability']
-        tier = _confidence_tier(prob)
+        tier = _tier_for(positives[0])
         return (
             f"Findings are {tier} {d} ({prob*100:.1f}% confidence). "
             f"{DISEASE_INFO[d]['description']} "
@@ -385,7 +423,7 @@ def _build_rule_impression(positives: list) -> str:
     primary   = positives[0]
     secondary = positives[1:]
     sec_names = ' and '.join([p['disease'] for p in secondary])
-    tier      = _confidence_tier(primary['probability'])
+    tier      = _tier_for(primary)
     return (
         f"Findings are {tier} {primary['disease']} "
         f"({primary['probability']*100:.1f}% confidence) "
@@ -432,7 +470,7 @@ def format_report_text(report: dict) -> str:
 
     for p in report['all_predictions']:
         bar    = 'X' * int(p['probability'] * 20)
-        status = 'POSITIVE' if p['probability'] >= 0.5 else 'negative'
+        status = 'POSITIVE' if is_flagged(p) else 'negative'
         lines.append(
             f"  {status:10s} {p['disease']:20s} "
             f"{p['probability']*100:5.1f}%  {bar}"

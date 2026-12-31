@@ -12,7 +12,8 @@ from slowapi.errors import RateLimitExceeded
 from app.rate_limit import limiter, daily_counter
 from app.routers import predict, report, feedback
 from app.services.model_service import ModelService
-from app.config import CHECKPOINT, MOBILENET_CHECKPOINT
+from app.config import CHECKPOINT, MOBILENET_CHECKPOINT, MODEL_VERSION
+from src.models.serving import check_model_version
 from src.models.ood_check import get_ood_checker
 
 from dotenv import load_dotenv
@@ -37,6 +38,9 @@ async def lifespan(app: FastAPI):
         efficientnet_checkpoint=CHECKPOINT,
         mobilenet_checkpoint=MOBILENET_CHECKPOINT
     )
+    # The cache key and every stored scan carry MODEL_VERSION; refuse to start
+    # if it does not name the checkpoints that were actually loaded.
+    check_model_version(model_service.ensemble.serving_version, MODEL_VERSION)
     print("Ensemble loaded and ready.")
 
     print("Loading CLIP OOD checker (MobileCLIP-S1)...")

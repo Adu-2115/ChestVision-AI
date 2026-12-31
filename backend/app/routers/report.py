@@ -12,6 +12,7 @@ from reportlab.platypus import (
     SimpleDocTemplate, Paragraph, Spacer, Table, TableStyle, HRFlowable
 )
 
+from src.models.serving import is_flagged
 from app import db
 from app import report_token
 from app.concurrency import general_executor
@@ -83,7 +84,7 @@ def generate_pdf(report: dict) -> bytes:
     pred_rows = [['Disease', 'Confidence', 'Status']]
     for p in report['all_predictions']:
         pct    = f"{p['probability']*100:.1f}%"
-        status = 'POSITIVE' if p['probability'] >= 0.5 else 'negative'
+        status = 'POSITIVE' if is_flagged(p) else 'negative'
         pred_rows.append([p['disease'], pct, status])
 
     pred_table = Table(pred_rows, colWidths=[2.5*inch, 1.5*inch, 1.5*inch])

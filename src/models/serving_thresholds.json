@@ -1,0 +1,54 @@
+{
+  "serving_version": "final-v1-2026-10-19",
+  "target_sensitivity": 0.8,
+  "chosen_on": {
+    "split": "val",
+    "images": 19207,
+    "patients": 6454,
+    "labels": "CheXpert automated labels, uncertain mapped by the ones_zeros policy"
+  },
+  "scored_models": [
+    "efficientnet_b0",
+    "mobilenet_v2"
+  ],
+  "weights": {
+    "efficientnet_b0": 0.5,
+    "mobilenet_v2": 0.5
+  },
+  "reference_models": [
+    "torchxrayvision"
+  ],
+  "classes": {
+    "Atelectasis": {
+      "threshold": 0.285692,
+      "sensitivity": 0.800102,
+      "specificity": 0.504575,
+      "prevalence": 0.305774
+    },
+    "Cardiomegaly": {
+      "threshold": 0.142704,
+      "sensitivity": 0.800244,
+      "specificity": 0.798196,
+      "prevalence": 0.128234
+    },
+    "Consolidation": {
+      "threshold": 0.059802,
+      "sensitivity": 0.8,
+      "specificity": 0.545713,
+      "prevalence": 0.066642
+    },
+    "Edema": {
+      "threshold": 0.328959,
+      "sensitivity": 0.800032,
+      "specificity": 0.73602,
+      "prevalence": 0.323111
+    },
+    "Pleural Effusion": {
+      "threshold": 0.438731,
+      "sensitivity": 0.800079,
+      "specificity": 0.788568,
+      "prevalence": 0.397928
+    }
+  },
+  "note": "A finding is flagged for review when the average calibrated score of the scored models is at or above its threshold. Sensitivity and specificity are validation figures against CheXpert labels, not clinical accuracy."
+}

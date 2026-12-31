@@ -73,7 +73,8 @@ class ModelService:
 
             heatmap = generate_heatmap(
                 self.gradcam_model, tensor, self.device,
-                class_idx, age=age, sex=sex
+                class_idx, age=age, sex=sex,
+                image_only=self.ensemble.image_only
             )
             overlay = overlay_heatmap(img_float, heatmap)
             spatial = get_spatial_description(heatmap, pred['disease'])
